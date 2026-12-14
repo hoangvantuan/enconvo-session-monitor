@@ -1,0 +1,22 @@
+{
+  "$schema": "https://enconvo.com/schemas/extension.json",
+  "name": "session_monitor",
+  "version": "0.1.1",
+  "title": "Session Monitor",
+  "description": "Theo dõi request và response của mọi session agent trên máy: Claude Code, Enconvo, opencode, Antigravity.",
+  "author": "",
+  "icon": "icon.png",
+  "license": "MIT",
+  "type": "module",
+  "categories": [
+    "Productivity"
+  ],
+  "space": true,
+  "commands": [],
+  "sync": [
+    "mcp"
+  ],
+  "scripts": {
+    "validate": "enconvo plugin validate"
+  }
+}

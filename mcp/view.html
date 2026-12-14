@@ -1,0 +1,391 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Session Monitor</title>
+<style>
+  :root { --fg: #1d1d1f; --sec: rgb(29 29 31/.6); --line: rgb(15 23 42/.09); --edge: rgb(15 23 42/.1); --card: rgb(255 255 255/.62); --hover: rgb(15 23 42/.04); --pop: #fafafc; --accent: #0b67c9; --on-fg: #fff; --new: #c9352b; --warn: #9a6400;
+          --user: #b26a00; --asst: #1f8a4c; --tool: #6b4fd8; --err: #c9352b; --live: #1f9d55; }
+  :root[data-theme="dark"] { --fg: #fafafa; --sec: rgb(255 255 255/.58); --line: rgb(255 255 255/.09); --edge: rgb(255 255 255/.08); --card: rgb(255 255 255/.06); --hover: rgb(255 255 255/.06); --pop: rgb(36 38 43); --accent: #7cbcff; --on-fg: #18181b; --new: #ff8a80; --warn: #f4c15d;
+          --user: #f2c879; --asst: #8fd6a3; --tool: #b9a6ff; --err: #ff8a80; --live: #4ade80; }
+  :root { color-scheme: light; }
+  :root[data-theme="dark"] { color-scheme: dark; }
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  html, body { background: transparent; }
+  body { margin: 0; color: var(--fg); font: 13px/1.45 var(--font-sans, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif); -webkit-font-smoothing: antialiased; }
+  button, input, select { font: inherit; color: var(--fg); }
+  button { height: 28px; padding: 0 10px; border-radius: 14px; border: 1px solid var(--edge); background: var(--card); cursor: pointer; white-space: nowrap; }
+  button:hover:not(:disabled) { background: var(--hover); }
+  button:disabled { opacity: .5; cursor: default; }
+  button.on { border-color: var(--accent); color: var(--accent); }
+  .icon { width: 32px; padding: 0; display: inline-flex; align-items: center; justify-content: center; }
+
+  /* The page flows with its content: the host may size the frame to it, so nothing here takes its height from the frame */
+  .app { display: flex; flex-direction: column; }
+  .topbar { height: 52px; flex: none; display: flex; align-items: center; gap: 4px; padding: 0 12px 0 calc(16px + var(--inset-l, 0px)); }
+  .topbar.scrolled { border-bottom: 1px solid var(--line); }
+  .place { font-size: 15px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; flex: 1; }
+  .place .count { color: var(--sec); font-weight: 400; margin-left: 6px; }
+  html[data-folded] .place { visibility: hidden; }
+  #navSelect { height: 30px; border-radius: 8px; border: 1px solid var(--edge); background: var(--card); padding: 0 8px; max-width: 46vw; }
+  html[data-pane] #navSelect { display: none; }
+
+  /* The host shows when the list was read and its Refresh; this line shows only where no host does */
+  .status { display: flex; align-items: center; gap: 8px; padding: 0 16px 8px; color: var(--sec); font-size: 12px; }
+  html[data-host-status] .status { display: none; }
+  .status button { margin-left: auto; }
+  .failed { margin: 0 16px 8px; padding: 8px 10px; border-radius: 10px; border: 1px solid color-mix(in srgb, var(--warn) 40%, transparent); background: color-mix(in srgb, var(--warn) 10%, transparent); font-size: 12px; }
+
+  .body { display: flex; align-items: flex-start; }
+  #listCol { width: 340px; flex: none; border-right: 1px solid var(--line); display: flex; flex-direction: column; }
+  #listCol .tools { padding: 0 12px 8px 16px; display: flex; gap: 8px; align-items: center; }
+  #search { flex: 1; min-width: 0; height: 30px; border-radius: 8px; border: 1px solid var(--line); background: var(--card); padding: 0 10px; }
+  .chk { color: var(--sec); font-size: 12px; white-space: nowrap; display: inline-flex; gap: 4px; align-items: center; }
+  #sessions { padding-bottom: calc(24px + var(--host-bottom, 0px)); }
+  .s { padding: 8px 12px 8px 16px; border-top: 1px solid var(--line); cursor: pointer; }
+  .s:hover { background: var(--hover); }
+  .s.sel { background: color-mix(in srgb, var(--accent) 14%, transparent); }
+  .s .t { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .s .m { color: var(--sec); font-size: 11.5px; display: flex; gap: 8px; white-space: nowrap; overflow: hidden; }
+  .s .m .cwd { overflow: hidden; text-overflow: ellipsis; }
+  .badge { font-size: 10.5px; padding: 0 6px; border-radius: 4px; background: var(--card); border: 1px solid var(--edge); white-space: nowrap; }
+  .dot { display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: var(--live); margin-right: 6px; vertical-align: 1px; }
+
+  #readCol { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+  .readbar { display: flex; gap: 6px; align-items: center; padding: 0 12px 8px 16px; flex-wrap: wrap; }
+  .readbar .title { flex: 1 1 200px; min-width: 0; font-size: 15px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #msgs { padding: 0 16px calc(40px + var(--host-bottom, 0px)); }
+  .omitted { color: var(--sec); font-size: 12px; text-align: center; padding: 6px 0; }
+  .msg { border-left: 3px solid var(--sec); background: var(--card); border-radius: 0 8px 8px 0; margin: 8px 0; padding: 6px 10px; border-top: 1px solid var(--edge); border-right: 1px solid var(--edge); border-bottom: 1px solid var(--edge); }
+  .msg.user { border-left-color: var(--user); } .msg.assistant { border-left-color: var(--asst); }
+  .msg.tool, .msg.k-tool_use { border-left-color: var(--tool); } .msg.k-error { border-left-color: var(--err); }
+  .msg.k-thinking { opacity: .78; }
+  .hd { display: flex; gap: 8px; align-items: baseline; color: var(--sec); font-size: 11.5px; flex-wrap: wrap; }
+  .hd .r { font-weight: 700; text-transform: uppercase; letter-spacing: .04em; white-space: nowrap; }
+  .user .r { color: var(--user); } .assistant .r { color: var(--asst); } .tool .r, .k-tool_use .r { color: var(--tool); } .k-error .r { color: var(--err); }
+  .hd .sp { flex: 1; }
+  .hd .sess { color: var(--accent); cursor: pointer; max-width: 360px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  pre { margin: 4px 0 0; white-space: pre-wrap; overflow-wrap: anywhere; font: 12px/1.5 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+  .clip pre { max-height: 9.5em; overflow: hidden; -webkit-mask-image: linear-gradient(#000 65%, transparent); mask-image: linear-gradient(#000 65%, transparent); }
+  .more { color: var(--accent); cursor: pointer; font-size: 11.5px; margin-top: 2px; display: inline-block; }
+  .empty { color: var(--sec); padding: 40px 16px; text-align: center; }
+
+  /* Feed: one wide column */
+  html[data-view="feed"] #listCol { display: none; }
+  /* Narrow (phone, card): the list or the reader, never both */
+  @media (max-width: 760px) {
+    #listCol { width: 100%; border-right: 0; }
+    html[data-view="source"]:not([data-reading]) #readCol { display: none; }
+    html[data-view="source"][data-reading] #listCol { display: none; }
+  }
+  @media (min-width: 761px) { #closeRead { display: none; } }
+</style>
+</head>
+<body>
+<div class="app">
+  <div class="topbar" id="topbar">
+    <div class="place" id="place">Live feed</div>
+    <select id="navSelect" aria-label="Chọn mục"></select>
+  </div>
+  <div class="status" id="status"><span id="updated"></span><button id="refresh" type="button">Làm mới</button></div>
+  <div class="failed" id="failed" hidden></div>
+  <div class="body">
+    <div id="listCol">
+      <div class="tools">
+        <input id="search" type="search" placeholder="Lọc theo tiêu đề hoặc thư mục" autocomplete="off">
+        <label class="chk"><input type="checkbox" id="sub"> Subagent</label>
+      </div>
+      <div id="sessions"><div class="empty">Đang đọc session…</div></div>
+    </div>
+    <div id="readCol">
+      <div class="readbar">
+        <button id="closeRead" class="icon" type="button" title="Về danh sách" aria-label="Về danh sách">✕</button>
+        <div class="title" id="readTitle"></div>
+        <button id="hideThink" type="button" class="on" title="Ẩn các khối thinking">Ẩn thinking</button>
+        <button id="hideTool" type="button" title="Ẩn lệnh gọi tool và kết quả">Ẩn tool</button>
+        <button id="follow" type="button" class="on" title="Tự cuộn xuống khi có message mới">Theo dõi ↓</button>
+      </div>
+      <div id="msgs"><div class="empty">Đang tải…</div></div>
+    </div>
+  </div>
+</div>
+<script>
+document.documentElement.dataset.theme = window.matchMedia?.("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+// ── The bridge to Enconvo: JSON-RPC over postMessage (MCP Apps)
+let nextId = 1;
+const waiting = new Map();
+const post = (message) => window.parent.postMessage({ jsonrpc: "2.0", ...message }, "*");
+const request = (method, params) => new Promise((resolve, reject) => { const id = nextId++; waiting.set(id, { resolve, reject }); post({ id, method, params }); });
+window.addEventListener("message", (event) => {
+  if (event.source !== window.parent) return;
+  const m = event.data;
+  if (!m || m.jsonrpc !== "2.0") return;
+  if (m.id !== undefined && !m.method && waiting.has(m.id)) {
+    const { resolve, reject } = waiting.get(m.id);
+    waiting.delete(m.id);
+    return m.error ? reject(new Error(m.error.message)) : resolve(m.result);
+  }
+  if (m.method === "ui/notifications/host-context-changed") applyContext(m.params);
+  if (m.method === "ui/notifications/tool-result") shownResult(m.params);
+  if (m.method === "ui/notifications/enconvo-navigate") navigate(m.params);
+  if (m.method === "ui/notifications/enconvo-pane") pane(m.params);
+  if (m.method === "ping" || m.method === "ui/resource-teardown") post({ id: m.id, result: {} });
+});
+function applyContext(c) {
+  if (!c) return;
+  if (c.theme) document.documentElement.dataset.theme = c.theme;
+  if ("enconvo/spaceStatus" in c) document.documentElement.toggleAttribute("data-host-status", c["enconvo/spaceStatus"] === "host");
+  if (c.safeAreaInsets) document.documentElement.style.setProperty("--host-bottom", Math.max(0, Number(c.safeAreaInsets.bottom) || 0) + "px");
+  const font = c.styles?.variables?.["--font-sans"];
+  if (font) document.documentElement.style.setProperty("--font-sans", font);
+}
+async function call(name, args = {}) {
+  const result = await request("tools/call", { name, arguments: args });
+  if (result?.isError) throw new Error(result.content?.[0]?.text || "Space không trả lời.");
+  return result?.structuredContent ?? {};
+}
+
+// ── State
+const $ = (id) => document.getElementById(id);
+const el = (tag, cls, text) => { const n = document.createElement(tag); if (cls) n.className = cls; if (text !== undefined) n.textContent = text; return n; };
+const SOURCE_LABEL = { claude_code: "Claude Code", enconvo: "Enconvo", opencode: "opencode", antigravity: "Antigravity" };
+const labelOf = (s) => SOURCE_LABEL[s] ?? s;
+const st = { view: "feed", source: "", current: null, cursor: null, msgs: new Map(), list: null, follow: true, paneShown: false, navSent: "" };
+const ago = (ms) => { if (!ms) return ""; const s = (Date.now() - ms) / 1000; if (s < 60) return Math.max(0, Math.floor(s)) + " giây"; if (s < 3600) return Math.floor(s / 60) + " phút"; if (s < 86400) return Math.floor(s / 3600) + " giờ"; return Math.floor(s / 86400) + " ngày"; };
+const clock = (ms) => ms ? new Date(ms).toLocaleString("vi-VN", { hour12: false, hour: "2-digit", minute: "2-digit", second: "2-digit", day: "2-digit", month: "2-digit" }) : "";
+
+// ── Navigation: in Enconvo's sidebar when it has one, else the select on the top bar
+function places() {
+  const counts = st.list?.sources ?? {};
+  const roots = Object.keys(counts).filter((k) => !k.includes("/")).sort();
+  const rows = [{ id: "", label: "Tất cả session", icon: "list", count: Object.keys(counts).filter((k) => !k.includes("/")).reduce((a, k) => a + counts[k], 0) || undefined }];
+  for (const r of roots) {
+    rows.push({ id: r, label: labelOf(r), count: counts[r] });
+    for (const k of Object.keys(counts).filter((k) => k.startsWith(r + "/")).sort()) rows.push({ id: k, label: "  " + k.slice(r.length + 1), count: counts[k] });
+  }
+  return rows;
+}
+function sendNavigation() {
+  const rows = places();
+  const groups = [
+    { id: "view", current: st.view === "feed" ? "feed" : undefined, rows: [{ id: "feed", label: "Live feed", icon: "bolt" }] },
+    { id: "source", label: "Nguồn", current: st.view === "source" ? st.source : undefined, rows: rows.slice(0, 60) },
+  ];
+  const payload = JSON.stringify({ groups, search: true });
+  if (payload !== st.navSent) { st.navSent = payload; post({ method: "ui/notifications/enconvo-navigation", params: JSON.parse(payload) }); }
+  // The page's own compact navigation
+  const sel = $("navSelect");
+  const want = st.view === "feed" ? "feed" : "src:" + st.source;
+  const opts = [["feed", "Live feed"], ...rows.map((r) => ["src:" + r.id, r.label + (r.count ? " (" + r.count + ")" : "")])];
+  if (sel.options.length !== opts.length || [...sel.options].some((o, i) => o.value !== opts[i][0] || o.text !== opts[i][1])) {
+    sel.replaceChildren(...opts.map(([v, t]) => { const o = el("option", "", t); o.value = v; return o; }));
+  }
+  sel.value = want;
+}
+function navigate(p) {
+  if (p?.search) { if (st.view === "feed") go("source", ""); $("search").focus(); return; }
+  if (p?.group === "view") go("feed");
+  else if (p?.group === "source") go("source", p.row ?? "");
+}
+function pane(p) {
+  st.paneShown = Boolean(p?.shown);
+  document.documentElement.toggleAttribute("data-pane", st.paneShown);
+  const inset = st.paneShown ? Math.max(0, Number(p?.inset) || 0) : 0;
+  document.documentElement.toggleAttribute("data-folded", inset > 0);
+  document.documentElement.style.setProperty("--inset-l", (p?.side === "right" ? 0 : inset) + "px");
+}
+$("navSelect").addEventListener("change", (e) => { const v = e.target.value; if (v === "feed") go("feed"); else go("source", v.slice(4)); });
+$("topbar").addEventListener("mousedown", (e) => {
+  if (!st.paneShown || e.button !== 0 || e.target.closest("button, select, input")) return;
+  e.preventDefault();
+  post({ method: "ui/notifications/enconvo-drag", params: { clickCount: e.detail } });
+});
+
+function go(view, source) {
+  st.view = view;
+  document.documentElement.dataset.view = view;
+  if (view === "source") {
+    if (source !== st.source) { st.source = source; loadList(); }
+    if (!st.current) { $("readTitle").textContent = ""; showEmpty("Chọn một session để xem request và response."); }
+  } else {
+    closeReader(false);
+    st.current = null;
+  }
+  drawPlace();
+  sendNavigation();
+  schedule();
+}
+function drawPlace() {
+  const p = $("place");
+  if (st.view === "feed") { p.textContent = "Live feed"; return; }
+  p.textContent = st.source ? labelOf(st.source) : "Tất cả session";
+  if (st.list) p.append(el("span", "count", String(st.list.total)));
+}
+
+// ── Session list
+let listTicket = 0;
+async function loadList(force = false) {
+  const ticket = ++listTicket;
+  try {
+    const data = await call(force ? "refresh" : "get_data", { source: st.source, q: $("search").value, subagents: $("sub").checked, limit: 400 });
+    if (ticket === listTicket) drawList(data);
+  } catch (error) { if (ticket === listTicket) $("sessions").replaceChildren(el("div", "empty", "Không đọc được danh sách: " + error.message)); }
+}
+function drawList(data) {
+  if (!data || !Array.isArray(data.items)) return;
+  st.list = data;
+  $("updated").textContent = data.updatedAt ? "Đọc lúc " + new Date(data.updatedAt).toLocaleTimeString("vi-VN", { hour12: false }) : "";
+  const failures = data.failures ?? [];
+  $("failed").hidden = failures.length === 0;
+  $("failed").textContent = failures.map((f) => "Không đọc được " + f.source + ": " + f.error).join(" · ");
+  const box = $("sessions");
+  if (!data.items.length) box.replaceChildren(el("div", "empty", data.filter?.q ? "Không có session khớp bộ lọc." : "Chưa có session nào từ nguồn này trên máy này."));
+  else box.replaceChildren(...data.items.map((s) => {
+    const row = el("div", "s" + (s.id === st.current ? " sel" : ""));
+    row.dataset.id = s.id;
+    const t = el("div", "t");
+    if (Date.now() - s.updated < 120_000) t.append(el("span", "dot"));
+    t.append(document.createTextNode(s.title));
+    t.title = s.title;
+    const m = el("div", "m");
+    m.append(el("span", "badge", s.source), el("span", "", ago(s.updated)), el("span", "", (s.count ?? "?") + " msg"));
+    const cwd = el("span", "cwd", s.cwd ?? ""); cwd.title = s.cwd ?? ""; m.append(cwd);
+    row.append(t, m);
+    return row;
+  }));
+  drawPlace();
+  sendNavigation();
+}
+$("sessions").addEventListener("click", (e) => { const row = e.target.closest(".s"); if (row) openSession(row.dataset.id); });
+let qt;
+$("search").addEventListener("input", () => { clearTimeout(qt); qt = setTimeout(() => loadList(), 250); });
+$("sub").addEventListener("change", () => loadList());
+$("refresh").addEventListener("click", async () => { $("refresh").disabled = true; await loadList(true); $("refresh").disabled = false; });
+
+// ── Reader
+const scroller = () => document.scrollingElement || document.documentElement;
+function toEnd() { const se = scroller(); se.scrollTop = se.scrollHeight; }
+function showEmpty(text) { $("msgs").replaceChildren(el("div", "empty", text)); }
+function openSession(id) {
+  st.current = id; st.cursor = null; st.msgs = new Map(); st.omitted = 0; setFollow(true);
+  const s = st.list?.items.find((x) => x.id === id);
+  if (st.view !== "source") { st.view = "source"; document.documentElement.dataset.view = "source"; drawPlace(); sendNavigation(); }
+  $("readTitle").textContent = s ? s.title : id;
+  $("readTitle").title = s ? s.source + " · " + s.cwd : id;
+  document.documentElement.toggleAttribute("data-reading", true);
+  for (const row of document.querySelectorAll(".s")) row.classList.toggle("sel", row.dataset.id === id);
+  showEmpty("Đang tải…");
+  schedule();
+}
+function closeReader(redraw = true) {
+  document.documentElement.toggleAttribute("data-reading", false);
+  if (redraw) { st.current = null; for (const row of document.querySelectorAll(".s.sel")) row.classList.remove("sel"); schedule(); }
+}
+$("closeRead").addEventListener("click", () => closeReader());
+
+function renderMessages(list, withSession, omitted = 0) {
+  const hideT = $("hideThink").classList.contains("on");
+  const hideTool = $("hideTool").classList.contains("on");
+  const shown = list.filter((m) => !(hideT && m.kind === "thinking") && !(hideTool && (m.kind === "tool_use" || m.kind === "tool_result")));
+  const box = $("msgs");
+  if (!shown.length) return showEmpty(withSession ? "Không có session nào hoạt động trong 60 phút qua." : "Session này chưa có message.");
+  const open = new Set([...box.querySelectorAll(".msg:not(.clip)[data-long]")].map((n) => n.dataset.uid));
+  const cards = shown.map((m) => {
+    const text = m.text || "";
+    const long = text.length > 700 || text.split("\n").length > 9;
+    const card = el("div", "msg " + m.role + " k-" + m.kind + (long && !open.has(m.uid) ? " clip" : ""));
+    card.dataset.uid = m.uid;
+    if (long) card.dataset.long = "1";
+    const hd = el("div", "hd");
+    hd.append(el("span", "r", m.role), el("span", "", m.kind));
+    if (m.name) hd.append(el("span", "", m.name));
+    if (m.model) hd.append(el("span", "", m.model + (m.tokens ? " · in " + (m.tokens.in ?? "?") + " / out " + (m.tokens.out ?? "?") : "")));
+    hd.append(el("span", "sp"));
+    if (withSession && m.session) { const s = el("span", "sess", "[" + m.session.source + "] " + m.session.title); s.dataset.id = m.session.id; s.title = m.session.title; hd.append(s); }
+    hd.append(el("span", "", clock(m.ts)));
+    card.append(hd, el("pre", "", text));
+    if (long) card.append(el("span", "more", open.has(m.uid) ? "Thu gọn" : "Mở rộng"));
+    return card;
+  });
+  if (omitted > 0) cards.unshift(el("div", "omitted", omitted + " khối cũ hơn không hiển thị để trang nhẹ."));
+  box.replaceChildren(...cards);
+  if (st.follow) toEnd();
+}
+$("msgs").addEventListener("click", (e) => {
+  if (e.target.classList.contains("more")) {
+    const card = e.target.closest(".msg"); card.classList.toggle("clip");
+    e.target.textContent = card.classList.contains("clip") ? "Mở rộng" : "Thu gọn";
+    setFollow(false);
+  }
+  if (e.target.classList.contains("sess")) openSession(e.target.dataset.id);
+});
+function setFollow(on) { st.follow = on; $("follow").classList.toggle("on", on); }
+window.addEventListener("scroll", () => {
+  const se = scroller();
+  const atEnd = se.scrollHeight - se.scrollTop - window.innerHeight < 40;
+  if (atEnd !== st.follow) setFollow(atEnd);
+});
+$("follow").addEventListener("click", () => { setFollow(true); toEnd(); });
+for (const id of ["hideThink", "hideTool"]) $(id).addEventListener("click", () => { $(id).classList.toggle("on"); tick(true); });
+
+// ── Live updates: only while the page is visible
+let lastFeed = [];
+let tickTicket = 0;
+async function tick(redrawOnly = false) {
+  const ticket = ++tickTicket;
+  try {
+    if (st.view === "feed") {
+      $("readTitle").textContent = "Message mới của các session hoạt động trong 60 phút qua";
+      if (!redrawOnly) { const d = await call("get_feed", { minutes: 60, sessions: 15 }); if (ticket !== tickTicket) return; lastFeed = d.messages ?? []; st.feedOmitted = d.omitted ?? 0; }
+      renderMessages(lastFeed, true, st.feedOmitted);
+    } else if (st.current) {
+      const id = st.current;
+      if (!redrawOnly) {
+        const d = await call("get_messages", { id, cursor: st.cursor });
+        if (id !== st.current) return;
+        for (const m of d.messages ?? []) st.msgs.set(m.uid, m);
+        st.cursor = d.cursor;
+        if (d.omitted) st.omitted = (st.omitted ?? 0) + d.omitted;
+        if (!(d.messages ?? []).length && $("msgs").querySelector(".msg")) return;
+      }
+      renderMessages([...st.msgs.values()], false, st.omitted);
+    }
+  } catch (error) {
+    if (ticket === tickTicket) showEmpty("Không đọc được: " + error.message);
+  }
+}
+let timer = null, listTimer = null;
+function schedule() {
+  clearInterval(timer); clearInterval(listTimer);
+  if (document.hidden) return;
+  tick();
+  timer = setInterval(tick, st.view === "feed" ? 4000 : 2000);
+  listTimer = setInterval(() => loadList(), 8000);
+}
+document.addEventListener("visibilitychange", schedule);
+
+// ── Start
+let firstResult;
+const opened = new Promise((resolve) => { firstResult = resolve; });
+function shownResult(result) {
+  const data = result?.structuredContent;
+  if (data && Array.isArray(data.items)) drawList(data);
+  firstResult(data);
+}
+(async () => {
+  try {
+    const handshake = request("ui/initialize", { protocolVersion: "2026-01-26", appInfo: { name: document.title, version: "0.1.0" }, appCapabilities: {} }).then((init) => applyContext(init?.hostContext));
+    await Promise.race([handshake, new Promise((resolve) => setTimeout(resolve, 2000))]);
+  } catch {}
+  post({ method: "ui/notifications/initialized", params: {} });
+  document.documentElement.dataset.view = "feed";
+  const data = await Promise.race([opened, new Promise((resolve) => setTimeout(() => resolve(null), 1500))]);
+  if (!data) await loadList();
+  sendNavigation();
+  schedule();
+})();
+</script>
+</body>
+</html>
